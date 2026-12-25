@@ -92,7 +92,8 @@ function spawn(
   entry: string,
   nodeArgs: string[],
   options: RunOptions,
-  isWatch: boolean
+  isWatch: boolean,
+  isRestart = false
 ) {
   const entryPath = isAbsolute(entry) ? entry : resolve(process.cwd(), entry)
   const registerUrl = pathToFileURL(join(import.meta.dirname, 'register.js'))
@@ -101,6 +102,7 @@ function spawn(
   if (options.cache === false) registerUrl.searchParams.set('noCache', '1')
   if (options.sourcemap === false) registerUrl.searchParams.set('noSourcemap', '1')
   if (isWatch) registerUrl.searchParams.set('watch', '1')
+  if (isRestart) registerUrl.searchParams.set('restart', '1')
   if (options.tsconfig) registerUrl.searchParams.set('tsconfig', options.tsconfig)
 
   const execArgv = [
@@ -276,7 +278,7 @@ async function handler(
           }
         }
 
-        spawn(runtimeEntry, nodeArgs, options, isWatch)
+        spawn(runtimeEntry, nodeArgs, options, isWatch, true)
       } while (restartPending)
     } finally {
       isRestarting = false

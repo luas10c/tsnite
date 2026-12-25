@@ -7,12 +7,15 @@ import { pathToFileURL } from 'node:url'
 import { resolveCache } from '#/cache'
 import type { LoaderOptions, ResolveHookContext, ResolveHookResult } from '#/loader'
 
+const mockTransform = jest.fn()
+const mockTransformSync = jest.fn()
+
 jest.mock(
   '@oxsun/transform',
   function () {
     return {
-      transform: jest.fn(),
-      transformSync: jest.fn()
+      transform: mockTransform,
+      transformSync: mockTransformSync
     }
   },
   { virtual: true }
@@ -30,9 +33,18 @@ type ResolveSyncFn = (
   next: (specifier: string, ctx: ResolveHookContext) => ResolveHookResult
 ) => ResolveHookResult
 
+type LoadSyncFn = (
+  url: string,
+  ctx: unknown,
+  next: (url: string, ctx: unknown) => unknown
+) => unknown
+
 describe('loader', function () {
   let resolve: ResolveFn
   let resolveSync: ResolveSyncFn
+  let loadSync: LoadSyncFn
+  let formatDurationNs: (ns: bigint) => string
+  let flushTranspileSummary: () => void
   let setLoaderOptions: (options: LoaderOptions) => void
   let tempDir: string
   let parentURL: string
@@ -41,6 +53,9 @@ describe('loader', function () {
     const loader = await import('#/loader')
     resolve = loader.resolve
     resolveSync = loader.resolveSync
+    loadSync = loader.loadSync
+    formatDurationNs = loader.formatDurationNs
+    flushTranspileSummary = loader.flushTranspileSummary
     setLoaderOptions = loader.setLoaderOptions
   })
 
@@ -171,5 +186,96 @@ describe('loader', function () {
       url: `next:${aliasSpecifier}`
     })
     expect(nextSync).toHaveBeenCalledWith(aliasSpecifier, { parentURL })
+  })
+
+  test('formatDurationNs formats nanoseconds without float drift', function () {
+    expect(formatDurationNs(0n)).toBe('0.00ms')
+    expect(formatDurationNs(240_000n)).toBe('0.24ms')
+    expect(formatDurationNs(995_000n)).toBe('1.0ms')
+    expect(formatDurationNs(2_940_000n)).toBe('2.9ms')
+    expect(formatDurationNs(1_234_000_000n)).toBe('1.23s')
+  })
+
+  test('loadSync emits ✓ compiled on initial run and ↻ recompiled on restart', function () {
+    const writes: string[] = []
+    const writeSpy = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        writes.push(String(chunk))
+        return true
+      })
+
+    mockTransformSync.mockReturnValue({ code: 'export const x = 1\n', map: null })
+    setLoaderOptions({
+      tsconfig: join(tempDir, 'tsconfig.json'),
+      watch: true,
+      restart: false,
+      noCache: true,
+      noSourcemap: true
+    })
+
+    try {
+      const next = jest.fn()
+      loadSync(pathToFileURL(join(tempDir, 'src', 'foo.validator.ts')).href, {}, next)
+      loadSync(pathToFileURL(join(tempDir, 'src', 'foo.command.ts')).href, {}, next)
+
+      expect(writes).toHaveLength(0)
+
+      flushTranspileSummary()
+
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatch(/✓ compiled.*2.*files in.*\d+\.\d+(?:ms|s)/)
+
+      setLoaderOptions({
+        tsconfig: join(tempDir, 'tsconfig.json'),
+        watch: true,
+        restart: true,
+        noCache: true,
+        noSourcemap: true
+      })
+
+      loadSync(pathToFileURL(join(tempDir, 'src', 'foo.validator.ts')).href, {}, next)
+      loadSync(pathToFileURL(join(tempDir, 'src', 'foo.command.ts')).href, {}, next)
+
+      flushTranspileSummary()
+
+      expect(writes).toHaveLength(2)
+      expect(writes[1]).toMatch(/↻ recompiled.*2.*files in.*\d+\.\d+(?:ms|s)/)
+    } finally {
+      flushTranspileSummary()
+      writeSpy.mockRestore()
+    }
+  })
+
+  test('loadSync emits singular file label when one file is recompiled', function () {
+    const writes: string[] = []
+    const writeSpy = jest
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        writes.push(String(chunk))
+        return true
+      })
+
+    mockTransformSync.mockReturnValue({ code: 'export const x = 1\n', map: null })
+    setLoaderOptions({
+      tsconfig: join(tempDir, 'tsconfig.json'),
+      watch: true,
+      restart: true,
+      noCache: true,
+      noSourcemap: true
+    })
+
+    try {
+      const next = jest.fn()
+      loadSync(pathToFileURL(join(tempDir, 'src', 'foo.validator.ts')).href, {}, next)
+
+      flushTranspileSummary()
+
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toMatch(/↻ recompiled.*1.*file in.*\d+\.\d+(?:ms|s)/)
+    } finally {
+      flushTranspileSummary()
+      writeSpy.mockRestore()
+    }
   })
 })

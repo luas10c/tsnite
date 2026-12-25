@@ -23,6 +23,7 @@ export type LoaderOptions = {
   noCache?: boolean
   noSourcemap?: boolean
   watch?: boolean
+  restart?: boolean
   tsconfig?: string
 }
 
@@ -32,6 +33,7 @@ const loaderOptions: LoaderOptions = {
   noCache: initialParams.get('noCache') === '1',
   noSourcemap: initialParams.get('noSourcemap') === '1',
   watch: initialParams.get('watch') === '1',
+  restart: initialParams.get('restart') === '1',
   tsconfig: initialParams.get('tsconfig') || undefined
 }
 
@@ -323,17 +325,73 @@ function reportDiagnostics(diagnostics: TransformDiagnostic[] | undefined): void
   }
 }
 
-function formatDuration(ms: number): string {
-  return ms < 1 ? `${ms.toFixed(2)}ms` : `${ms.toFixed(1)}ms`
+const TRANSPILE_FLUSH_DELAY_MS = 50
+let batchFileCount = 0
+let batchTotalNs = 0n
+let batchFlushTimer: NodeJS.Timeout | null = null
+
+export function formatDurationNs(ns: bigint): string {
+  if (ns >= 1_000_000_000n) {
+    const wholeS = ns / 1_000_000_000n
+    const hundredths = ((ns % 1_000_000_000n) + 5_000_000n) / 10_000_000n
+    const adjWhole = hundredths === 100n ? wholeS + 1n : wholeS
+    const adjHundredths = hundredths === 100n ? 0n : hundredths
+    return `${adjWhole}.${adjHundredths.toString().padStart(2, '0')}s`
+  }
+
+  const wholeMs = ns / 1_000_000n
+  const fracNs = ns % 1_000_000n
+
+  if (wholeMs >= 1n) {
+    const tenths = (fracNs + 50_000n) / 100_000n
+    const adjWhole = tenths === 10n ? wholeMs + 1n : wholeMs
+    const adjTenths = tenths === 10n ? 0n : tenths
+    return `${adjWhole}.${adjTenths}ms`
+  }
+
+  const hundredths = (fracNs + 5_000n) / 10_000n
+  if (hundredths >= 100n) {
+    return '1.0ms'
+  }
+
+  return `0.${hundredths.toString().padStart(2, '0')}ms`
 }
 
-function logTranspileTime(filename: string, durationMs: number): void {
+export function flushTranspileSummary(): void {
+  if (batchFlushTimer !== null) {
+    clearTimeout(batchFlushTimer)
+    batchFlushTimer = null
+  }
+
+  if (batchFileCount === 0) return
+
+  const count = batchFileCount
+  const totalNs = batchTotalNs
+  batchFileCount = 0
+  batchTotalNs = 0n
+
+  const prefix =
+    loaderOptions.restart === true
+      ? gray('↻ recompiled')
+      : green('✓ compiled')
+  const label = count === 1 ? 'file' : 'files'
+  process.stdout.write(
+    `${prefix} ${cyan(String(count))} ${gray(`${label} in`)} ${green(formatDurationNs(totalNs))}\n`
+  )
+}
+
+function recordTranspileTime(durationNs: bigint): void {
   if (loaderOptions.watch !== true) return
 
-  const file = relative(process.cwd(), filename) || filename
-  process.stdout.write(
-    `${gray('recompiled')} ${cyan(file)} ${gray('in')} ${green(formatDuration(durationMs))}\n`
-  )
+  batchFileCount += 1
+  batchTotalNs += durationNs
+
+  if (batchFlushTimer !== null) {
+    clearTimeout(batchFlushTimer)
+  }
+
+  batchFlushTimer = setTimeout(flushTranspileSummary, TRANSPILE_FLUSH_DELAY_MS)
+  batchFlushTimer.unref()
 }
 
 function handleTransformError(error: unknown): never {
@@ -781,7 +839,7 @@ export async function load(
   }
 
   const source = await readFile(filename, 'utf8')
-  const start = performance.now()
+  const startNs = process.hrtime.bigint()
   let result
   try {
     result = await transform(
@@ -792,10 +850,10 @@ export async function load(
   } catch (error) {
     handleTransformError(error)
   }
-  const durationMs = performance.now() - start
+  const durationNs = process.hrtime.bigint() - startNs
   const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
 
-  logTranspileTime(filename, durationMs)
+  recordTranspileTime(durationNs)
   if (check) reportDiagnostics(result.diagnostics)
 
   await writeCachedTranspile(filename, {
@@ -837,7 +895,7 @@ export function loadSync(
   }
 
   const source = readFileSync(filename, 'utf8')
-  const start = performance.now()
+  const startNs = process.hrtime.bigint()
   let result
   try {
     result = transformSync(
@@ -848,10 +906,10 @@ export function loadSync(
   } catch (error) {
     handleTransformError(error)
   }
-  const durationMs = performance.now() - start
+  const durationNs = process.hrtime.bigint() - startNs
   const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
 
-  logTranspileTime(filename, durationMs)
+  recordTranspileTime(durationNs)
   if (check) reportDiagnostics(result.diagnostics)
 
   writeCachedTranspileSync(filename, {

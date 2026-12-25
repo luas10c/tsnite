@@ -22,6 +22,7 @@ const options = {
   noCache: params.get('noCache') === '1',
   noSourcemap: params.get('noSourcemap') === '1',
   watch: params.get('watch') === '1',
+  restart: params.get('restart') === '1',
   tsconfig: params.get('tsconfig') || undefined
 }
 
