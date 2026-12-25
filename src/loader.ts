@@ -7,7 +7,7 @@ import { extname, join, dirname, relative, resolve as resolvePath } from 'node:p
 import { createHash } from 'node:crypto'
 
 import { parse } from './json5'
-import { cyan, gray, green, red, yellow } from './util'
+import { bold, cyan, gray, green, red, yellow } from './util'
 import {
   ensureTranspileCacheDir,
   ensureTranspileCacheDirSync,
@@ -326,9 +326,29 @@ function reportDiagnostics(diagnostics: TransformDiagnostic[] | undefined): void
 }
 
 const TRANSPILE_FLUSH_DELAY_MS = 50
+const FLUSH_SUMMARY_SYMBOL = Symbol.for('tsnite.flushTranspileSummary')
+const FLUSH_SUMMARY_INJECTION =
+  'globalThis[Symbol.for("tsnite.flushTranspileSummary")]?.();'
 let batchFileCount = 0
 let batchTotalNs = 0n
 let batchFlushTimer: NodeJS.Timeout | null = null
+let exitFlushRegistered = false
+
+function injectFlushBeforeEvaluate(code: string): string {
+  if (loaderOptions.watch !== true) return code
+
+  if (code.startsWith('#!')) {
+    const newlineIndex = code.indexOf('\n')
+    if (newlineIndex === -1) return code
+    return (
+      code.slice(0, newlineIndex + 1) +
+      FLUSH_SUMMARY_INJECTION +
+      code.slice(newlineIndex + 1)
+    )
+  }
+
+  return FLUSH_SUMMARY_INJECTION + code
+}
 
 export function formatDurationNs(ns: bigint): string {
   if (ns >= 1_000_000_000n) {
@@ -370,13 +390,9 @@ export function flushTranspileSummary(): void {
   batchFileCount = 0
   batchTotalNs = 0n
 
-  const prefix =
-    loaderOptions.restart === true
-      ? gray('↻ recompiled')
-      : green('✓ compiled')
   const label = count === 1 ? 'file' : 'files'
   process.stdout.write(
-    `${prefix} ${cyan(String(count))} ${gray(`${label} in`)} ${green(formatDurationNs(totalNs))}\n`
+    `${bold(green('✓'))} Compiled Successfully in ${formatDurationNs(totalNs)} ${gray(`(${count} ${label})`)}\n`
   )
 }
 
@@ -385,6 +401,13 @@ function recordTranspileTime(durationNs: bigint): void {
 
   batchFileCount += 1
   batchTotalNs += durationNs
+
+  if (!exitFlushRegistered) {
+    exitFlushRegistered = true
+    ;(globalThis as Record<symbol, unknown>)[FLUSH_SUMMARY_SYMBOL] =
+      flushTranspileSummary
+    process.once('exit', flushTranspileSummary)
+  }
 
   if (batchFlushTimer !== null) {
     clearTimeout(batchFlushTimer)
@@ -826,6 +849,7 @@ export async function load(
   const check = isCheckEnabled()
   const sourcemap = isSourcemapEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
+  const cachedStartNs = process.hrtime.bigint()
   const cached = await readCachedTranspile(
     filename,
     fileStats.mtimeMs,
@@ -834,8 +858,15 @@ export async function load(
   )
 
   if (cached !== null) {
+    if (loaderOptions.restart !== true) {
+      recordTranspileTime(process.hrtime.bigint() - cachedStartNs)
+    }
     if (check) reportDiagnostics(cached.diagnostics)
-    return { format: 'module', source: cached.code, shortCircuit: true }
+    return {
+      format: 'module',
+      source: injectFlushBeforeEvaluate(cached.code),
+      shortCircuit: true
+    }
   }
 
   const source = await readFile(filename, 'utf8')
@@ -864,7 +895,11 @@ export async function load(
     configHash
   })
 
-  return { format: 'module', source: code, shortCircuit: true }
+  return {
+    format: 'module',
+    source: injectFlushBeforeEvaluate(code),
+    shortCircuit: true
+  }
 }
 
 export function loadSync(
@@ -882,6 +917,7 @@ export function loadSync(
   const check = isCheckEnabled()
   const sourcemap = isSourcemapEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
+  const cachedStartNs = process.hrtime.bigint()
   const cached = readCachedTranspileSync(
     filename,
     fileStats.mtimeMs,
@@ -890,8 +926,15 @@ export function loadSync(
   )
 
   if (cached !== null) {
+    if (loaderOptions.restart !== true) {
+      recordTranspileTime(process.hrtime.bigint() - cachedStartNs)
+    }
     if (check) reportDiagnostics(cached.diagnostics)
-    return { format: 'module', source: cached.code, shortCircuit: true }
+    return {
+      format: 'module',
+      source: injectFlushBeforeEvaluate(cached.code),
+      shortCircuit: true
+    }
   }
 
   const source = readFileSync(filename, 'utf8')
@@ -920,5 +963,9 @@ export function loadSync(
     configHash
   })
 
-  return { format: 'module', source: code, shortCircuit: true }
+  return {
+    format: 'module',
+    source: injectFlushBeforeEvaluate(code),
+    shortCircuit: true
+  }
 }

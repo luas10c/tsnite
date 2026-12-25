@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { program } from 'commander'
+import type { Command } from 'commander'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fork } from 'node:child_process'
@@ -80,7 +81,6 @@ type RunOptions = {
   exclude?: string[]
   ext?: string[]
   sourceRoot?: string
-  watch?: boolean
   check?: boolean
   cache?: boolean
   clear?: boolean
@@ -350,29 +350,10 @@ function parseCsv(value: string) {
 }
 
 program
-  .option('-w, --watch', 'Watch files for changes and restart', false)
   .option('--check', 'Enable type checking via @oxsun/transform', false)
   .option('--no-cache', 'Disable transpile cache')
-  .option('--no-clear', 'Disable clearing the terminal on restart')
   .option('--no-sourcemap', 'Disable inline sourcemaps')
   .option('--tsconfig <path>', 'Path to tsconfig.json')
-  .option(
-    '--include <string>',
-    'Paths to be watched',
-    parseCsv,
-    DEFAULT_INCLUDE_PATHS
-  )
-  .option('--exclude <string>', 'Paths to be ignored by watched', parseCsv, [
-    ...INTERNAL_IGNORED_PATHS,
-    ...DEFAULT_EXCLUDE_PATHS
-  ])
-  .option(
-    '--ext <string>',
-    'Extensions to be watched',
-    parseCsv,
-    DEFAULT_WATCH_EXTENSIONS
-  )
-  .option('--source-root <string>', 'Source root to be watched', '.')
   .argument('<string>', 'Entrypoint file')
   .argument(
     '[nodeArgs...]',
@@ -383,7 +364,7 @@ program
     nodeArgs: string[],
     options: RunOptions
   ) {
-    await handler(entry, options, nodeArgs, Boolean(options.watch))
+    await handler(entry, options, nodeArgs, false)
   })
 
 program
@@ -418,9 +399,10 @@ program
   .action(async function (
     entry: string,
     nodeArgs: string[],
-    options: RunOptions
+    _options: RunOptions,
+    command: Command
   ) {
-    await handler(entry, options, nodeArgs, true)
+    await handler(entry, command.optsWithGlobals<RunOptions>(), nodeArgs, true)
   })
 
 await program.parseAsync(process.argv).catch(function (err) {

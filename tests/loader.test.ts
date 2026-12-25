@@ -224,7 +224,7 @@ describe('loader', function () {
       flushTranspileSummary()
 
       expect(writes).toHaveLength(1)
-      expect(writes[0]).toMatch(/✓ compiled.*2.*files in.*\d+\.\d+(?:ms|s)/)
+      expect(writes[0]).toMatch(/✓.*Compiled Successfully in \d+\.\d+(?:ms|s).*\(2 files\)/)
 
       setLoaderOptions({
         tsconfig: join(tempDir, 'tsconfig.json'),
@@ -240,7 +240,7 @@ describe('loader', function () {
       flushTranspileSummary()
 
       expect(writes).toHaveLength(2)
-      expect(writes[1]).toMatch(/↻ recompiled.*2.*files in.*\d+\.\d+(?:ms|s)/)
+      expect(writes[1]).toMatch(/✓.*Compiled Successfully in \d+\.\d+(?:ms|s).*\(2 files\)/)
     } finally {
       flushTranspileSummary()
       writeSpy.mockRestore()
@@ -272,7 +272,7 @@ describe('loader', function () {
       flushTranspileSummary()
 
       expect(writes).toHaveLength(1)
-      expect(writes[0]).toMatch(/↻ recompiled.*1.*file in.*\d+\.\d+(?:ms|s)/)
+      expect(writes[0]).toMatch(/✓.*Compiled Successfully in \d+\.\d+(?:ms|s).*\(1 file\)/)
     } finally {
       flushTranspileSummary()
       writeSpy.mockRestore()
