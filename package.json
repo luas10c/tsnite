@@ -31,28 +31,28 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@swc/core": "^1.16.22",
-    "chokidar": "^6.0.0",
+    "@oxsun/transform": "^0.0.1",
+    "chokidar": "^6.0.1",
     "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
     "@jest/globals": "^30.5.2",
-    "@stylistic/eslint-plugin": "^6.0.1",
+    "@stylistic/eslint-plugin": "^6.1.1",
     "@swc/jest": "^0.2.39",
-    "eslint": "^10.15.0",
-    "eslint-plugin-jest": "^29.17.1",
-    "globals": "^17.14.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-jest": "^29.18.3",
+    "globals": "^17.15.1",
     "husky": "^9.1.7",
     "jest": "^30.5.2",
     "jest-environment-node": "^30.5.2",
-    "neostaged": "^0.2.0",
-    "rimraf": "^6.1.4",
-    "tsc-alias": "^1.9.10",
+    "neostaged": "^0.3.2",
+    "rimraf": "^6.1.6",
+    "tsc-alias": "^1.9.12",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.77.0"
   },
   "engines": {
     "node": ">=20"
@@ -67,7 +67,7 @@
     "url": "git+https://github.com/luas10c/tsnite.git"
   },
   "bugs": {
-    "url": "https://gitbub.com/luas10c/tsnite/issues"
+    "url": "https://github.com/luas10c/tsnite/issues"
   },
   "license": "MIT"
 }
