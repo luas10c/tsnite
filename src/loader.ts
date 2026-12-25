@@ -101,10 +101,11 @@ function getTSConfigFilePath(): string {
 const MAX_TRANSPILE_CACHE_ENTRIES = 256
 const TS_EXTENSIONS = ['.cts', '.mts', '.tsx', '.ts']
 const RELATIVE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts']
+const NON_TS_EXTENSIONS = ['.js', '.mjs', '.cjs', '.jsx', '.json', '.node', '.wasm']
 
 function stripUrlQueryAndHash(value: string): string {
   const queryIndex = value.indexOf('?')
-  const hashIndex = value.indexOf('#')
+  const hashIndex = value.startsWith('#') ? value.indexOf('#', 1) : value.indexOf('#')
   let end = value.length
   if (queryIndex !== -1 && queryIndex < end) end = queryIndex
   if (hashIndex !== -1 && hashIndex < end) end = hashIndex
@@ -122,9 +123,13 @@ function isInNodeModules(value: string | undefined | null): boolean {
 }
 
 function isTypeScriptSpecifier(specifier: string): boolean {
-  const extension = extname(specifier)
+  const extension = extname(stripUrlQueryAndHash(specifier)).toLowerCase()
 
-  return extension === '' || hasTypeScriptExtension(extension)
+  return (
+    extension === '' ||
+    hasTypeScriptExtension(extension) ||
+    !NON_TS_EXTENSIONS.includes(extension)
+  )
 }
 
 function getTypeScriptTryFiles(basePath: string): string[] {
