@@ -6,10 +6,11 @@ import { pathToFileURL } from 'node:url'
 import { fork } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { watch } from 'chokidar'
+import type { FSWatcher } from 'chokidar'
 import type { Stats } from 'node:fs'
 
 import { name, description, version } from './metadata'
-import { clearResolveCache, invalidateFileCaches } from './cache'
+import { invalidateFileCaches, setTSConfigPath } from './cache'
 import { debounce, cyan, gray, red, yellow } from './util'
 
 const DEFAULT_INCLUDE_PATHS = ['.']
@@ -20,6 +21,8 @@ const WATCH_DEBOUNCE_MS = 100
 const CHILD_EXIT_TIMEOUT_MS = 300
 
 const children = new Set<ChildProcess>()
+let activeWatcher: FSWatcher | null = null
+let isShuttingDown = false
 
 program
   .name(name)
@@ -27,49 +30,99 @@ program
   .version(version, '-v, --version', 'Output the current version')
   .showSuggestionAfterError()
 
-function cleanup(signal: 'SIGINT' | 'SIGTERM') {
+async function cleanup(signal: 'SIGINT' | 'SIGTERM') {
+  if (isShuttingDown) return
+  isShuttingDown = true
+
   process.stdout.write(
-    `${yellow(`Received`)} ${cyan(signal)}${yellow('. Stopping watcher and child processes...')}\n`
+    `${yellow('Received')} ${cyan(signal)}${yellow('. Stopping watcher and child processes...')}\n`
   )
 
-  for (const child of children.values()) {
+  if (activeWatcher) {
+    await activeWatcher.close()
+    activeWatcher = null
+  }
+
+  const activeChildren = [...children.values()]
+  for (const child of activeChildren) {
     try {
       child.kill('SIGTERM')
     } catch {
-      //
+      continue
     }
   }
+
+  await Promise.all(
+    activeChildren.map(async (child) => {
+      const exited = await waitForChildExit(child)
+      if (!exited) {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          return
+        }
+      }
+    })
+  )
+
   process.exit(0)
 }
 
 process.on('SIGINT', function () {
-  cleanup('SIGINT')
+  void cleanup('SIGINT')
 })
 process.on('SIGTERM', function () {
-  cleanup('SIGTERM')
+  void cleanup('SIGTERM')
 })
 
-function spawn(entry: string, nodeArgs: string[], shouldLogTranspile: boolean) {
+type RunOptions = {
+  include?: string[]
+  exclude?: string[]
+  ext?: string[]
+  sourceRoot?: string
+  watch?: boolean
+  check?: boolean
+  cache?: boolean
+  clear?: boolean
+  sourcemap?: boolean
+  tsconfig?: string
+}
+
+function spawn(
+  entry: string,
+  nodeArgs: string[],
+  options: RunOptions,
+  isWatch: boolean
+) {
   const entryPath = isAbsolute(entry) ? entry : resolve(process.cwd(), entry)
+  const registerUrl = pathToFileURL(join(import.meta.dirname, 'register.js'))
+
+  if (options.check) registerUrl.searchParams.set('check', '1')
+  if (options.cache === false) registerUrl.searchParams.set('noCache', '1')
+  if (options.sourcemap === false) registerUrl.searchParams.set('noSourcemap', '1')
+  if (isWatch) registerUrl.searchParams.set('watch', '1')
+  if (options.tsconfig) registerUrl.searchParams.set('tsconfig', options.tsconfig)
+
+  const execArgv = [
+    ...(options.sourcemap === false ? [] : ['--enable-source-maps']),
+    '--no-experimental-strip-types',
+    '--import',
+    registerUrl.href,
+    ...nodeArgs
+  ]
 
   const child = fork(entryPath, {
     stdio: 'inherit',
-    env: {
-      ...process.env,
-      TSNITE_LOG_TRANSPILE: shouldLogTranspile ? '1' : '0'
-    },
-    execArgv: [
-      '--enable-source-maps',
-      '--no-experimental-strip-types',
-      '--import',
-      pathToFileURL(join(import.meta.dirname, 'register.js')).href,
-      ...nodeArgs
-    ]
+    execArgv
   })
 
   children.add(child)
-  child.once('exit', function () {
+  child.once('exit', function (code, signal) {
     children.delete(child)
+
+    if (!isWatch) {
+      process.exitCode = code ?? (signal ? 1 : 0)
+    }
   })
 }
 
@@ -172,62 +225,100 @@ function createWatchConfig(options: WatchOptions) {
 
 async function handler(
   entry: string,
-  options: WatchOptions,
+  options: RunOptions,
   nodeArgs: string[],
   isWatch: boolean
 ): Promise<void> {
   const runtimeEntry = isAbsolute(entry) ? entry : resolve(process.cwd(), entry)
+  const shouldClear = isWatch && options.clear !== false
+  let isRestarting = false
+  let restartPending = false
 
   async function restart(reason?: string) {
-    process.stdout.write('\x1Bc')
-
-    if (reason) {
-      console.log(gray(reason))
+    if (isRestarting) {
+      restartPending = true
+      return
     }
 
-    for (const child of children.values()) {
-      try {
-        child.kill('SIGTERM')
-      } catch {
-        continue
-      }
+    isRestarting = true
 
-      const exited = await waitForChildExit(child)
+    try {
+      do {
+        restartPending = false
 
-      if (exited) continue
+        if (shouldClear) {
+          process.stdout.write('\x1Bc')
+        }
 
-      console.log(
-        `${yellow('restart')} ${gray('process unresponsive, sending')} ${red('SIGKILL')}`
-      )
+        if (reason) {
+          console.log(gray(reason))
+        }
 
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        //
-      }
+        for (const child of children.values()) {
+          try {
+            child.kill('SIGTERM')
+          } catch {
+            continue
+          }
+
+          const exited = await waitForChildExit(child)
+
+          if (exited) continue
+
+          console.log(
+            `${yellow('restart')} ${gray('process unresponsive, sending')} ${red('SIGKILL')}`
+          )
+
+          try {
+            child.kill('SIGKILL')
+          } catch {
+            continue
+          }
+        }
+
+        spawn(runtimeEntry, nodeArgs, options, isWatch)
+      } while (restartPending)
+    } finally {
+      isRestarting = false
     }
-
-    clearResolveCache()
-    spawn(runtimeEntry, nodeArgs, isWatch)
   }
 
   const restartDebounced = debounce(restart, WATCH_DEBOUNCE_MS)
 
-  process.stdout.write('\x1Bc')
+  if (shouldClear) {
+    process.stdout.write('\x1Bc')
+  }
   if (isWatch) {
     console.log(yellow('Watching for changes...'))
   }
-  spawn(runtimeEntry, nodeArgs, isWatch)
+  spawn(runtimeEntry, nodeArgs, options, isWatch)
 
   if (!isWatch) return
 
-  const { ignored, paths } = createWatchConfig(options)
+  if (options.tsconfig) {
+    setTSConfigPath(options.tsconfig)
+  }
+
+  const { ignored, paths } = createWatchConfig({
+    include: options.include ?? DEFAULT_INCLUDE_PATHS,
+    exclude: options.exclude ?? [...INTERNAL_IGNORED_PATHS, ...DEFAULT_EXCLUDE_PATHS],
+    ext: options.ext ?? DEFAULT_WATCH_EXTENSIONS,
+    sourceRoot: options.sourceRoot ?? '.'
+  })
+
+  if (options.tsconfig) {
+    const resolvedTsConfig = resolve(process.cwd(), options.tsconfig)
+    if (!paths.includes(resolvedTsConfig)) {
+      paths.push(resolvedTsConfig)
+    }
+  }
 
   const watcher = watch(paths, {
     atomic: true,
     ignoreInitial: true,
     ignored
   })
+  activeWatcher = watcher
 
   watcher.on('all', async function (eventName, changedPath) {
     if (
@@ -257,21 +348,12 @@ function parseCsv(value: string) {
 }
 
 program
-  .argument('<string>', 'Entrypoint file')
-  .argument(
-    '[nodeArgs...]',
-    'Specify the Node.js command and any additional arguments'
-  )
-  .action(async function (
-    entry: string,
-    nodeArgs: string[],
-    options: WatchOptions
-  ) {
-    await handler(entry, options, nodeArgs, false)
-  })
-
-program
-  .command('watch')
+  .option('-w, --watch', 'Watch files for changes and restart', false)
+  .option('--check', 'Enable type checking via @oxsun/transform', false)
+  .option('--no-cache', 'Disable transpile cache')
+  .option('--no-clear', 'Disable clearing the terminal on restart')
+  .option('--no-sourcemap', 'Disable inline sourcemaps')
+  .option('--tsconfig <path>', 'Path to tsconfig.json')
   .option(
     '--include <string>',
     'Paths to be watched',
@@ -297,7 +379,44 @@ program
   .action(async function (
     entry: string,
     nodeArgs: string[],
-    options: WatchOptions
+    options: RunOptions
+  ) {
+    await handler(entry, options, nodeArgs, Boolean(options.watch))
+  })
+
+program
+  .command('watch')
+  .option('--check', 'Enable type checking via @oxsun/transform', false)
+  .option('--no-cache', 'Disable transpile cache')
+  .option('--no-clear', 'Disable clearing the terminal on restart')
+  .option('--no-sourcemap', 'Disable inline sourcemaps')
+  .option('--tsconfig <path>', 'Path to tsconfig.json')
+  .option(
+    '--include <string>',
+    'Paths to be watched',
+    parseCsv,
+    DEFAULT_INCLUDE_PATHS
+  )
+  .option('--exclude <string>', 'Paths to be ignored by watched', parseCsv, [
+    ...INTERNAL_IGNORED_PATHS,
+    ...DEFAULT_EXCLUDE_PATHS
+  ])
+  .option(
+    '--ext <string>',
+    'Extensions to be watched',
+    parseCsv,
+    DEFAULT_WATCH_EXTENSIONS
+  )
+  .option('--source-root <string>', 'Source root to be watched', '.')
+  .argument('<string>', 'Entrypoint file')
+  .argument(
+    '[nodeArgs...]',
+    'Specify the Node.js command and any additional arguments'
+  )
+  .action(async function (
+    entry: string,
+    nodeArgs: string[],
+    options: RunOptions
   ) {
     await handler(entry, options, nodeArgs, true)
   })
