@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as moduleApi from 'node:module'
 
-import { resolveSync, loadSync } from './loader.js'
+import { resolveSync, loadSync, setLoaderOptions } from './loader.js'
 
 const { register, registerHooks } = moduleApi as unknown as {
   register?: (
@@ -16,6 +16,17 @@ const { register, registerHooks } = moduleApi as unknown as {
   }) => unknown
 }
 
+const params = new URL(import.meta.url).searchParams
+const options = {
+  check: params.get('check') === '1',
+  noCache: params.get('noCache') === '1',
+  noSourcemap: params.get('noSourcemap') === '1',
+  watch: params.get('watch') === '1',
+  tsconfig: params.get('tsconfig') || undefined
+}
+
+setLoaderOptions(options)
+
 if (typeof registerHooks === 'function') {
   registerHooks({
     resolve: resolveSync,
@@ -24,9 +35,10 @@ if (typeof registerHooks === 'function') {
 } else if (typeof register === 'function') {
   const currentDir =
     import.meta.dirname ?? dirname(fileURLToPath(import.meta.url))
-  const loaderUrl = pathToFileURL(join(currentDir, 'loader.js')).href
+  const loaderUrl = pathToFileURL(join(currentDir, 'loader.js'))
+  loaderUrl.search = params.toString()
 
-  register(loaderUrl)
+  register(loaderUrl.href)
 } else {
   throw new Error('Unsupported Node.js version: module hooks are not available!')
 }

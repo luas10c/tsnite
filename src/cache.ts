@@ -1,23 +1,25 @@
 import { createHash } from 'node:crypto'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { mkdirSync, rmSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
 
 export const resolveCache = new Map<string, string | null>()
 
 const statCache = new Map<string, { exists: boolean; mtime?: number }>()
 
-function getCurrentDir(): string {
-  return import.meta.dirname ?? dirname(fileURLToPath(import.meta.url))
+let tsconfigPath = 'tsconfig.json'
+let cacheDirEnsured = false
+
+export function setTSConfigPath(filePath: string): void {
+  tsconfigPath = filePath || 'tsconfig.json'
 }
 
 function getTranspileCacheDir(): string {
-  return join(getCurrentDir(), '..', 'node_modules', '.cache', 'tsnite')
+  return join(process.cwd(), 'node_modules', '.cache', 'tsnite')
 }
 
 function getTSConfigPath(): string {
-  return join(getCurrentDir(), '..', 'tsconfig.json')
+  return resolve(process.cwd(), tsconfigPath)
 }
 
 function hash(value: string): string {
@@ -67,18 +69,24 @@ export function getTranspileCacheFile(filePath: string): string {
 }
 
 export async function ensureTranspileCacheDir(): Promise<void> {
+  if (cacheDirEnsured) return
   await mkdir(getTranspileCacheDir(), { recursive: true })
+  cacheDirEnsured = true
 }
 
 export function ensureTranspileCacheDirSync(): void {
+  if (cacheDirEnsured) return
   mkdirSync(getTranspileCacheDir(), { recursive: true })
+  cacheDirEnsured = true
 }
 
 export async function clearTranspileCache(): Promise<void> {
+  cacheDirEnsured = false
   await rm(getTranspileCacheDir(), { recursive: true, force: true })
 }
 
 export function clearTranspileCacheSync(): void {
+  cacheDirEnsured = false
   rmSync(getTranspileCacheDir(), { recursive: true, force: true })
 }
 
@@ -98,6 +106,6 @@ export async function invalidateFileCaches(filePath: string): Promise<void> {
   try {
     await rm(getTranspileCacheFile(filePath), { force: true })
   } catch {
-    // Ignore cache eviction failures during watch restarts.
+    return
   }
 }
