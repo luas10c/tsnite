@@ -1,18 +1,3 @@
-/**
- * JSON5 parse — zero dependencies, ESM + TypeScript
- *
- * Suporta toda a spec JSON5:
- *  - Chaves sem aspas (identificadores ES5/Unicode)
- *  - Strings single ou double quoted com escapes e line continuation
- *  - Comentários // e /* ... * /
- *  - Trailing commas em objetos e arrays
- *  - Números: hex, Infinity, NaN, +/- leading/trailing decimal
- *  - Reviver opcional (mesmo comportamento do JSON.parse nativo)
- */
-
-// ─── Tipos públicos ────────────────────────────────────────────────────────────
-
-/** Qualquer valor que o JSON5 pode representar. */
 export type Json5Value =
   | string
   | number
@@ -27,20 +12,12 @@ export interface Json5Object {
   [key: string]: Json5Value
 }
 
-/**
- * Função reviver — mesma assinatura do `JSON.parse` nativo.
- * Recebe a chave (string) e o valor já processado.
- * Retornar `undefined` remove a propriedade do resultado.
- */
 export type Reviver = (
   this: Json5Object | Json5Array,
   key: string,
   value: Json5Value
 ) => Json5Value
 
-// ─── Tipos internos ────────────────────────────────────────────────────────────
-
-/** Contexto de parse — estado mutável centralizado. */
 interface ParseContext {
   src: string
   pos: number
@@ -48,10 +25,7 @@ interface ParseContext {
   col: number
 }
 
-/** Par chave/valor de um objeto JSON5. */
 type ObjectEntry = [key: string, value: Json5Value]
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function err(ctx: ParseContext, msg: string): never {
   throw new SyntaxError(`JSON5: ${msg} at ${ctx.line}:${ctx.col}`)
@@ -85,8 +59,6 @@ function consume(ctx: ParseContext, s: string): void {
   ctx.col += s.length
 }
 
-// ─── Whitespace + Comments ────────────────────────────────────────────────────
-
 const WHITESPACE = new Set([
   ' ',
   '\t',
@@ -107,7 +79,6 @@ function skipWhitespaceAndComments(ctx: ParseContext): void {
       continue
     }
 
-    // Comentário de linha: //
     if (ch === '/' && peek(ctx, 1) === '/') {
       advance(ctx)
       advance(ctx)
@@ -122,17 +93,21 @@ function skipWhitespaceAndComments(ctx: ParseContext): void {
       continue
     }
 
-    // Comentário de bloco: /* ... */
     if (ch === '/' && peek(ctx, 1) === '*') {
       advance(ctx)
       advance(ctx)
+      let closed = false
       while (ctx.pos < ctx.src.length) {
         if (current(ctx) === '*' && peek(ctx, 1) === '/') {
           advance(ctx)
           advance(ctx)
+          closed = true
           break
         }
         advance(ctx)
+      }
+      if (!closed) {
+        err(ctx, 'Unterminated block comment')
       }
       continue
     }
@@ -141,10 +116,8 @@ function skipWhitespaceAndComments(ctx: ParseContext): void {
   }
 }
 
-// ─── String ───────────────────────────────────────────────────────────────────
-
 function parseString(ctx: ParseContext): string {
-  const quote = advance(ctx) // ' ou "
+  const quote = advance(ctx)
   let result = ''
 
   while (ctx.pos < ctx.src.length) {
@@ -205,7 +178,6 @@ function parseString(ctx: ParseContext): string {
         }
         case 'u': {
           if (current(ctx) === '{') {
-            // \u{XXXXXX}
             advance(ctx)
             let hexStr = ''
             while (ctx.pos < ctx.src.length && current(ctx) !== '}')
@@ -217,7 +189,6 @@ function parseString(ctx: ParseContext): string {
               err(ctx, `Invalid unicode code point: ${hexStr}`)
             result += String.fromCodePoint(cp)
           } else {
-            // \uXXXX
             const hex = ctx.src.slice(ctx.pos, ctx.pos + 4)
             if (!/^[0-9a-fA-F]{4}$/.test(hex))
               err(ctx, 'Invalid unicode escape sequence')
@@ -227,7 +198,6 @@ function parseString(ctx: ParseContext): string {
           }
           break
         }
-        // Line continuation
         case '\n':
         case '\u2028':
         case '\u2029':
@@ -251,8 +221,6 @@ function parseString(ctx: ParseContext): string {
   err(ctx, 'Unterminated string literal')
 }
 
-// ─── Identifier (chave sem aspas) ─────────────────────────────────────────────
-
 const IDENT_START = /[\p{L}\p{Nl}$_]/u
 const IDENT_PART = /[\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}$_\u200C\u200D]/u
 
@@ -275,50 +243,42 @@ function parseIdentifier(ctx: ParseContext): string {
   return name
 }
 
-// ─── Number ───────────────────────────────────────────────────────────────────
-
 function parseNumber(ctx: ParseContext): number {
   let numStr = ''
 
-  // Sinal opcional
   if (current(ctx) === '+' || current(ctx) === '-') {
     numStr += advance(ctx)
   }
 
-  // Infinity
   if (startsWith(ctx, 'Infinity')) {
     consume(ctx, 'Infinity')
     return numStr === '-' ? -Infinity : Infinity
   }
 
-  // NaN
   if (startsWith(ctx, 'NaN')) {
     consume(ctx, 'NaN')
     return NaN
   }
 
-  // Hexadecimal: 0x / 0X
   if (current(ctx) === '0' && (peek(ctx, 1) === 'x' || peek(ctx, 1) === 'X')) {
-    const sign = numStr // pode ser '-' ou ''
-    numStr += advance(ctx) // '0'
-    numStr += advance(ctx) // 'x'
+    const sign = numStr
+    numStr += advance(ctx)
+    numStr += advance(ctx)
     if (!/[0-9a-fA-F]/.test(current(ctx)))
       err(ctx, 'Invalid hexadecimal number')
     while (ctx.pos < ctx.src.length && /[0-9a-fA-F_]/.test(current(ctx))) {
       const ch = advance(ctx)
       if (ch !== '_') numStr += ch
     }
-    const abs = parseInt(numStr, 16) // parseInt ignora o prefixo 0x corretamente
+    const abs = parseInt(numStr, 16)
     return sign === '-' ? -abs : abs
   }
 
-  // Parte inteira
   while (ctx.pos < ctx.src.length && /[0-9_]/.test(current(ctx))) {
     const ch = advance(ctx)
     if (ch !== '_') numStr += ch
   }
 
-  // Parte decimal
   if (ctx.pos < ctx.src.length && current(ctx) === '.') {
     numStr += advance(ctx)
     while (ctx.pos < ctx.src.length && /[0-9_]/.test(current(ctx))) {
@@ -327,7 +287,6 @@ function parseNumber(ctx: ParseContext): number {
     }
   }
 
-  // Expoente
   if (
     ctx.pos < ctx.src.length &&
     (current(ctx) === 'e' || current(ctx) === 'E')
@@ -344,8 +303,6 @@ function parseNumber(ctx: ParseContext): number {
   if (isNaN(n)) err(ctx, `Invalid number: ${numStr}`)
   return n
 }
-
-// ─── Value ────────────────────────────────────────────────────────────────────
 
 function parseValue(ctx: ParseContext): Json5Value {
   skipWhitespaceAndComments(ctx)
@@ -384,10 +341,8 @@ function parseValue(ctx: ParseContext): Json5Value {
   err(ctx, `Unexpected token: ${JSON.stringify(ch)}`)
 }
 
-// ─── Object ───────────────────────────────────────────────────────────────────
-
 function parseObject(ctx: ParseContext): Json5Object {
-  advance(ctx) // {
+  advance(ctx)
   const obj: Json5Object = {}
 
   skipWhitespaceAndComments(ctx)
@@ -400,13 +355,11 @@ function parseObject(ctx: ParseContext): Json5Object {
     skipWhitespaceAndComments(ctx)
     if (ctx.pos >= ctx.src.length) err(ctx, 'Unterminated object')
 
-    // Trailing comma
     if (current(ctx) === '}') {
       advance(ctx)
       return obj
     }
 
-    // Chave: string ou identifier
     const ch = current(ctx)
     const key: string =
       ch === '"' || ch === "'" ? parseString(ctx) : parseIdentifier(ctx)
@@ -414,7 +367,7 @@ function parseObject(ctx: ParseContext): Json5Object {
     skipWhitespaceAndComments(ctx)
     if (current(ctx) !== ':')
       err(ctx, `Expected ':' after key ${JSON.stringify(key)}`)
-    advance(ctx) // :
+    advance(ctx)
 
     const entry: ObjectEntry = [key, parseValue(ctx)]
     obj[entry[0]] = entry[1]
@@ -436,10 +389,8 @@ function parseObject(ctx: ParseContext): Json5Object {
   err(ctx, 'Unterminated object')
 }
 
-// ─── Array ────────────────────────────────────────────────────────────────────
-
 function parseArray(ctx: ParseContext): Json5Array {
-  advance(ctx) // [
+  advance(ctx)
   const arr: Json5Array = []
 
   skipWhitespaceAndComments(ctx)
@@ -452,7 +403,6 @@ function parseArray(ctx: ParseContext): Json5Array {
     skipWhitespaceAndComments(ctx)
     if (ctx.pos >= ctx.src.length) err(ctx, 'Unterminated array')
 
-    // Trailing comma
     if (current(ctx) === ']') {
       advance(ctx)
       return arr
@@ -477,8 +427,6 @@ function parseArray(ctx: ParseContext): Json5Array {
   err(ctx, 'Unterminated array')
 }
 
-// ─── Reviver ──────────────────────────────────────────────────────────────────
-
 type ReviverHolder = { [key: string]: Json5Value }
 
 function applyReviver(
@@ -500,32 +448,6 @@ function applyReviver(
   return reviver.call(holder as Json5Object, key, val)
 }
 
-// ─── API pública ──────────────────────────────────────────────────────────────
-
-/**
- * Faz o parse de uma string JSON5 e retorna o valor JavaScript correspondente.
- *
- * @param source  - String JSON5 a ser parseada.
- * @param reviver - Função opcional chamada para cada par chave/valor (igual ao `JSON.parse`).
- * @returns O valor JavaScript resultante tipado como `T`.
- *
- * @throws {SyntaxError} Se a string não for JSON5 válido.
- *
- * @example
- * ```ts
- * // Sem generic — retorna Json5Value
- * const raw = parse(`{ host: 'localhost' }`)
- *
- * // Com generic — cast para o tipo desejado
- * interface TsConfig {
- *   compilerOptions: {
- *     paths: Record<string, string[]>
- *     baseUrl: string
- *   }
- * }
- * const { compilerOptions: { paths, baseUrl } } = parse<TsConfig>(data)
- * ```
- */
 export function parse<T extends Json5Value = Json5Value>(
   source: string,
   reviver?: Reviver
