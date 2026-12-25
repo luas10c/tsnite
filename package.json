@@ -31,7 +31,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@oxsun/transform": "^0.0.1",
+    "@oxsun/transform": "^0.2.0",
     "chokidar": "^6.0.1",
     "commander": "^15.1.0"
   },
