@@ -11,17 +11,6 @@ import { formatDiagnostic, handleTransformError } from '#/reporter'
 const mockTransform = jest.fn()
 const mockTransformSync = jest.fn()
 
-jest.mock(
-  '@oxsun/transform',
-  function () {
-    return {
-      transform: mockTransform,
-      transformSync: mockTransformSync
-    }
-  },
-  { virtual: true }
-)
-
 type ResolveFn = (
   specifier: string,
   ctx: ResolveHookContext,
@@ -51,6 +40,12 @@ describe('loader', function () {
   let parentURL: string
 
   beforeAll(async function () {
+    jest.unstable_mockModule('@oxsun/transform', function () {
+      return {
+        transform: mockTransform,
+        transformSync: mockTransformSync
+      }
+    })
     const loader = await import('#/loader')
     resolve = loader.resolve
     resolveSync = loader.resolveSync
