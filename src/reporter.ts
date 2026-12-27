@@ -3,6 +3,8 @@ import { relative } from 'node:path'
 
 import { bold, cyan, gray, green, red, yellow } from './util'
 
+export type CheckFormat = 'compact' | 'full'
+
 const TRANSPILE_FLUSH_DELAY_MS = 50
 const FLUSH_SUMMARY_SYMBOL = Symbol.for('tsnite.flushTranspileSummary')
 const FLUSH_SUMMARY_INJECTION =
@@ -13,26 +15,63 @@ let batchTotalNs = 0n
 let batchFlushTimer: NodeJS.Timeout | null = null
 let exitFlushRegistered = false
 
-function formatDiagnostic(diagnostic: TransformDiagnostic): string {
+function getSeverityColor(severity: TransformDiagnostic['severity']): (value: string) => string {
+  return (
+    severity === 'err' ? red
+      : severity === 'warn' ? yellow
+        : gray
+  )
+}
+
+function getCaretPadding(sourceLine: string, caretOffset: number): string {
+  let padding = ''
+  for (let index = 0; index < caretOffset; index++) {
+    padding += sourceLine[index] === '\t' ? '\t' : ' '
+  }
+  return padding
+}
+
+export function formatDiagnostic(
+  diagnostic: TransformDiagnostic,
+  format: CheckFormat = 'compact'
+): string {
   const file = relative(process.cwd(), diagnostic.filename) || diagnostic.filename
   const location = `${cyan(file)}${gray(`:${diagnostic.line}:${diagnostic.column}`)}`
+  const severityColor = getSeverityColor(diagnostic.severity)
   const severity =
-    diagnostic.severity === 'err' ? red('error')
-      : diagnostic.severity === 'warn' ? yellow('warning')
-        : gray('hint')
+    diagnostic.severity === 'err' ? severityColor('error')
+      : diagnostic.severity === 'warn' ? severityColor('warning')
+        : severityColor('hint')
 
-  return `${location} - ${severity}: ${diagnostic.message}`
+  const header = `${location} - ${severity}: ${diagnostic.message}`
+
+  if (format !== 'full' || diagnostic.sourceLine === undefined) {
+    return header
+  }
+
+  const lineNumber = String(diagnostic.line)
+  const gutter = ' '.repeat(lineNumber.length)
+  const caretOffset = Math.max(0, diagnostic.column - 1)
+  const underlineLength = Math.max(1, diagnostic.length ?? 1)
+  const underline = `${getCaretPadding(diagnostic.sourceLine, caretOffset)}${'^'.repeat(underlineLength)}`
+
+  return [
+    header,
+    `${gray(`${lineNumber} |`)} ${diagnostic.sourceLine}`,
+    `${gray(`${gutter} |`)} ${severityColor(underline)}`
+  ].join('\n')
 }
 
 export function reportDiagnostics(
   diagnostics: TransformDiagnostic[] | undefined,
-  isWatch: boolean
+  isWatch: boolean,
+  format: CheckFormat = 'compact'
 ): void {
   if (!diagnostics || diagnostics.length === 0) return
 
   let hasError = false
   for (const diagnostic of diagnostics) {
-    process.stderr.write(`${formatDiagnostic(diagnostic)}\n`)
+    process.stderr.write(`${formatDiagnostic(diagnostic, format)}\n`)
     if (diagnostic.severity === 'err') {
       hasError = true
     }
@@ -132,7 +171,31 @@ export function recordTranspileTime(
   batchFlushTimer.unref()
 }
 
-export function handleTransformError(error: unknown): never {
+function getErrorDiagnostics(error: unknown): TransformDiagnostic[] | null {
+  if (typeof error !== 'object' || error === null || !('diagnostics' in error)) {
+    return null
+  }
+
+  const { diagnostics } = error as { diagnostics?: unknown }
+  if (!Array.isArray(diagnostics) || diagnostics.length === 0) {
+    return null
+  }
+
+  return diagnostics as TransformDiagnostic[]
+}
+
+export function handleTransformError(
+  error: unknown,
+  format: CheckFormat = 'compact'
+): never {
+  const diagnostics = getErrorDiagnostics(error)
+  if (diagnostics) {
+    for (const diagnostic of diagnostics) {
+      process.stderr.write(`${formatDiagnostic(diagnostic, format)}\n`)
+    }
+    process.exit(1)
+  }
+
   const message = error instanceof Error ? error.message : String(error)
   process.stderr.write(`${message}\n`)
   process.exit(1)
