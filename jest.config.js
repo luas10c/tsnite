@@ -20,6 +20,6 @@ export default defineConfig({
     '^#/(.+)$': '<rootDir>/src/$1'
   },
   transform: {
-    '^.+\\.(t|j)sx?$': '@swc/jest'
+    '^.+\\.(t|j)sx?$': ['@oxsun/jest', { sourcemap: false }]
   }
 })
