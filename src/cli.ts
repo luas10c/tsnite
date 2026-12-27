@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { program } from 'commander'
+import { Option, program } from 'commander'
 import type { Command } from 'commander'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,6 +12,7 @@ import type { Stats } from 'node:fs'
 
 import { name, description, version } from './metadata'
 import { invalidateFileCaches, setTSConfigPath } from './cache'
+import type { CheckFormat } from './reporter'
 import { debounce, cyan, gray, red, yellow } from './util'
 
 const DEFAULT_INCLUDE_PATHS = ['.']
@@ -82,6 +83,8 @@ type RunOptions = {
   ext?: string[]
   sourceRoot?: string
   check?: boolean
+  checkFormat?: CheckFormat
+  verbose?: boolean
   cache?: boolean
   clear?: boolean
   sourcemap?: boolean
@@ -99,6 +102,9 @@ function spawn(
   const registerUrl = pathToFileURL(join(import.meta.dirname, 'register.js'))
 
   if (options.check) registerUrl.searchParams.set('check', '1')
+  if (options.verbose) registerUrl.searchParams.set('verbose', '1')
+  const checkFormat = options.checkFormat ?? (options.verbose ? 'full' : undefined)
+  if (checkFormat) registerUrl.searchParams.set('checkFormat', checkFormat)
   if (options.cache === false) registerUrl.searchParams.set('noCache', '1')
   if (options.sourcemap === false) registerUrl.searchParams.set('noSourcemap', '1')
   if (isWatch) registerUrl.searchParams.set('watch', '1')
@@ -351,6 +357,11 @@ function parseCsv(value: string) {
 
 program
   .option('--check', 'Enable type checking via @oxsun/transform', false)
+  .addOption(
+    new Option('--check-format <format>', 'Format for diagnostic output')
+      .choices(['compact', 'full'])
+  )
+  .option('--verbose', 'Enable verbose diagnostic output', false)
   .option('--no-cache', 'Disable transpile cache')
   .option('--no-sourcemap', 'Disable inline sourcemaps')
   .option('--tsconfig <path>', 'Path to tsconfig.json')
@@ -370,6 +381,11 @@ program
 program
   .command('watch')
   .option('--check', 'Enable type checking via @oxsun/transform', false)
+  .addOption(
+    new Option('--check-format <format>', 'Format for diagnostic output')
+      .choices(['compact', 'full'])
+  )
+  .option('--verbose', 'Enable verbose diagnostic output', false)
   .option('--no-cache', 'Disable transpile cache')
   .option('--no-clear', 'Disable clearing the terminal on restart')
   .option('--no-sourcemap', 'Disable inline sourcemaps')
