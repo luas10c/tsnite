@@ -21,6 +21,7 @@ import {
   recordTranspileTime,
   reportDiagnostics
 } from './reporter'
+import type { CheckFormat } from './reporter'
 import {
   hasTypeScriptExtension,
   resolveSyncWithTSConfig,
@@ -34,10 +35,12 @@ import type {
 } from './resolver'
 
 export { flushTranspileSummary, formatDurationNs }
-export type { ResolveHookContext, ResolveHookResult }
+export type { CheckFormat, ResolveHookContext, ResolveHookResult }
 
 export type LoaderOptions = {
   check?: boolean
+  checkFormat?: CheckFormat
+  verbose?: boolean
   noCache?: boolean
   noSourcemap?: boolean
   watch?: boolean
@@ -45,9 +48,16 @@ export type LoaderOptions = {
   tsconfig?: string
 }
 
+function parseCheckFormatParam(value: string | null): CheckFormat | undefined {
+  if (value === 'compact' || value === 'full') return value
+  return undefined
+}
+
 const initialParams = new URL(import.meta.url).searchParams
 const loaderOptions: LoaderOptions = {
   check: initialParams.get('check') === '1',
+  checkFormat: parseCheckFormatParam(initialParams.get('checkFormat')),
+  verbose: initialParams.get('verbose') === '1',
   noCache: initialParams.get('noCache') === '1',
   noSourcemap: initialParams.get('noSourcemap') === '1',
   watch: initialParams.get('watch') === '1',
@@ -91,6 +101,13 @@ const MAX_TRANSPILE_CACHE_ENTRIES = 256
 
 function isCheckEnabled(): boolean {
   return loaderOptions.check === true
+}
+
+function getCheckFormat(): CheckFormat {
+  if (loaderOptions.checkFormat === 'compact' || loaderOptions.checkFormat === 'full') {
+    return loaderOptions.checkFormat
+  }
+  return loaderOptions.verbose === true ? 'full' : 'compact'
 }
 
 function isCacheDisabled(): boolean {
@@ -420,6 +437,7 @@ export async function load(
   const filename = fileURLToPath(stripUrlQueryAndHash(url))
   const fileStats = await stat(filename)
   const check = isCheckEnabled()
+  const checkFormat = getCheckFormat()
   const sourcemap = isSourcemapEnabled()
   const isWatch = isWatchEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
@@ -435,7 +453,7 @@ export async function load(
     if (loaderOptions.restart !== true) {
       recordTranspileTime(process.hrtime.bigint() - cachedStartNs, isWatch)
     }
-    if (check) reportDiagnostics(cached.diagnostics, isWatch)
+    if (check) reportDiagnostics(cached.diagnostics, isWatch, checkFormat)
     return {
       format: 'module',
       source: injectFlushBeforeEvaluate(cached.code, isWatch),
@@ -453,13 +471,13 @@ export async function load(
       getTransformOptions(url, check, sourcemap)
     )
   } catch (error) {
-    handleTransformError(error)
+    handleTransformError(error, checkFormat)
   }
   const durationNs = process.hrtime.bigint() - startNs
   const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
 
   recordTranspileTime(durationNs, isWatch)
-  if (check) reportDiagnostics(result.diagnostics, isWatch)
+  if (check) reportDiagnostics(result.diagnostics, isWatch, checkFormat)
 
   await writeCachedTranspile(filename, {
     code,
@@ -489,6 +507,7 @@ export function loadSync(
   const filename = fileURLToPath(stripUrlQueryAndHash(url))
   const fileStats = statSync(filename)
   const check = isCheckEnabled()
+  const checkFormat = getCheckFormat()
   const sourcemap = isSourcemapEnabled()
   const isWatch = isWatchEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
@@ -504,7 +523,7 @@ export function loadSync(
     if (loaderOptions.restart !== true) {
       recordTranspileTime(process.hrtime.bigint() - cachedStartNs, isWatch)
     }
-    if (check) reportDiagnostics(cached.diagnostics, isWatch)
+    if (check) reportDiagnostics(cached.diagnostics, isWatch, checkFormat)
     return {
       format: 'module',
       source: injectFlushBeforeEvaluate(cached.code, isWatch),
@@ -522,13 +541,13 @@ export function loadSync(
       getTransformOptions(url, check, sourcemap)
     )
   } catch (error) {
-    handleTransformError(error)
+    handleTransformError(error, checkFormat)
   }
   const durationNs = process.hrtime.bigint() - startNs
   const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
 
   recordTranspileTime(durationNs, isWatch)
-  if (check) reportDiagnostics(result.diagnostics, isWatch)
+  if (check) reportDiagnostics(result.diagnostics, isWatch, checkFormat)
 
   writeCachedTranspileSync(filename, {
     code,

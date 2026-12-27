@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as moduleApi from 'node:module'
 
 import { resolveSync, loadSync, setLoaderOptions } from './loader.js'
+import type { CheckFormat } from './loader.js'
 
 const { register, registerHooks } = moduleApi as unknown as {
   register?: (
@@ -17,8 +18,14 @@ const { register, registerHooks } = moduleApi as unknown as {
 }
 
 const params = new URL(import.meta.url).searchParams
+const checkFormatParam = params.get('checkFormat')
+const checkFormat: CheckFormat | undefined =
+  checkFormatParam === 'compact' || checkFormatParam === 'full' ? checkFormatParam : undefined
+
 const options = {
   check: params.get('check') === '1',
+  checkFormat,
+  verbose: params.get('verbose') === '1',
   noCache: params.get('noCache') === '1',
   noSourcemap: params.get('noSourcemap') === '1',
   watch: params.get('watch') === '1',
