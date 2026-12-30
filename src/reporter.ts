@@ -88,17 +88,19 @@ export function injectFlushBeforeEvaluate(
 ): string {
   if (!isWatch) return code
 
+  let insertAt = 0
   if (code.startsWith('#!')) {
     const newlineIndex = code.indexOf('\n')
     if (newlineIndex === -1) return code
-    return (
-      code.slice(0, newlineIndex + 1) +
-      FLUSH_SUMMARY_INJECTION +
-      code.slice(newlineIndex + 1)
-    )
+    insertAt = newlineIndex + 1
   }
 
-  return FLUSH_SUMMARY_INJECTION + code
+  const directiveMatch = code.slice(insertAt).match(/^(['"])use strict\1;?\r?\n?/)
+  if (directiveMatch) {
+    insertAt += directiveMatch[0].length
+  }
+
+  return code.slice(0, insertAt) + FLUSH_SUMMARY_INJECTION + code.slice(insertAt)
 }
 
 export function formatDurationNs(ns: bigint): string {
