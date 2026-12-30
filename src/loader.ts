@@ -452,9 +452,7 @@ function loadTSConfigSync(): TSConfigPaths {
 function getTransformOptions(
   url: string,
   check: boolean,
-  sourcemap: boolean,
-  baseUrl: string | null,
-  paths: Record<string, string[]> | null
+  sourcemap: boolean
 ): TransformOptions {
   return {
     jsc: {
@@ -466,8 +464,6 @@ function getTransformOptions(
       target: 'es2022',
       keepClassNames: true,
       check,
-      ...(baseUrl ? { baseUrl } : {}),
-      ...(paths ? { paths } : {}),
       transform: {
         treatConstEnumAsEnum: true,
         decoratorMetadata: true,
@@ -554,7 +550,7 @@ export async function load(
     result = await transform(
       filename,
       source,
-      getTransformOptions(url, check, sourcemap, baseUrl, paths)
+      getTransformOptions(url, check, sourcemap)
     )
   } catch (error) {
     handleTransformError(error, checkFormat)
@@ -626,7 +622,7 @@ export function loadSync(
     result = transformSync(
       filename,
       source,
-      getTransformOptions(url, check, sourcemap, baseUrl, paths)
+      getTransformOptions(url, check, sourcemap)
     )
   } catch (error) {
     handleTransformError(error, checkFormat)
