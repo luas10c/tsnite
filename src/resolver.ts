@@ -56,9 +56,9 @@ function isTypeScriptSpecifier(specifier: string): boolean {
 
 function getTypeScriptTryFiles(basePath: string): string[] {
   return [
-    basePath,
     ...TS_EXTENSIONS.map((extension) => basePath + extension),
-    ...TS_EXTENSIONS.map((extension) => join(basePath, 'index' + extension))
+    ...TS_EXTENSIONS.map((extension) => join(basePath, 'index' + extension)),
+    basePath
   ]
 }
 
@@ -176,11 +176,11 @@ function getRelativeTryFiles(
   }
 
   return [
-    basePath,
     ...RELATIVE_EXTENSIONS.map((extension) => basePath + extension),
     ...RELATIVE_EXTENSIONS.map((extension) =>
       join(basePath, 'index' + extension)
-    )
+    ),
+    basePath
   ]
 }
 
