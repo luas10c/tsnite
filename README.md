@@ -84,6 +84,15 @@ It will try these TypeScript candidates:
 
 Explicit JavaScript imports such as `.js`, `.mjs`, and `.cjs` are delegated to Node.js.
 
+## Options
+
+- `--check` enable type checking via `@oxsun/transform`
+- `--check-format <format>` diagnostic output format (`compact` or `full`)
+- `--verbose` enable verbose diagnostic output (defaults `--check-format` to `full`)
+- `--no-cache` disable the transpile cache
+- `--no-sourcemap` disable inline sourcemaps
+- `--tsconfig <path>` path to `tsconfig.json`
+
 ## Watch Mode
 
 Customize watched paths and extensions:
@@ -92,8 +101,9 @@ Customize watched paths and extensions:
 npx tsnite watch --include src --exclude dist,coverage,uploads --ext ts,tsx,js,jsx,json src/index.ts
 ```
 
-Options:
+Watch-specific options:
 
+- `--no-clear` disable clearing the terminal on restart
 - `--include <paths>` comma-separated paths to watch
 - `--exclude <paths>` comma-separated paths to ignore
 - `--ext <extensions>` comma-separated file extensions to watch
