@@ -18,11 +18,14 @@ export type Reviver = (
   value: Json5Value
 ) => Json5Value
 
+const MAX_DEPTH = 64
+
 interface ParseContext {
   src: string
   pos: number
   line: number
   col: number
+  depth: number
 }
 
 type ObjectEntry = [key: string, value: Json5Value]
@@ -341,13 +344,26 @@ function parseValue(ctx: ParseContext): Json5Value {
   err(ctx, `Unexpected token: ${JSON.stringify(ch)}`)
 }
 
+function defineProperty(obj: Json5Object, key: string, value: Json5Value): void {
+  Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
 function parseObject(ctx: ParseContext): Json5Object {
+  if (++ctx.depth > MAX_DEPTH) {
+    err(ctx, `Maximum nesting depth (${MAX_DEPTH}) exceeded`)
+  }
   advance(ctx)
   const obj: Json5Object = {}
 
   skipWhitespaceAndComments(ctx)
   if (current(ctx) === '}') {
     advance(ctx)
+    ctx.depth--
     return obj
   }
 
@@ -357,6 +373,7 @@ function parseObject(ctx: ParseContext): Json5Object {
 
     if (current(ctx) === '}') {
       advance(ctx)
+      ctx.depth--
       return obj
     }
 
@@ -370,7 +387,7 @@ function parseObject(ctx: ParseContext): Json5Object {
     advance(ctx)
 
     const entry: ObjectEntry = [key, parseValue(ctx)]
-    obj[entry[0]] = entry[1]
+    defineProperty(obj, entry[0], entry[1])
 
     skipWhitespaceAndComments(ctx)
 
@@ -380,6 +397,7 @@ function parseObject(ctx: ParseContext): Json5Object {
     }
     if (current(ctx) === '}') {
       advance(ctx)
+      ctx.depth--
       return obj
     }
 
@@ -390,12 +408,16 @@ function parseObject(ctx: ParseContext): Json5Object {
 }
 
 function parseArray(ctx: ParseContext): Json5Array {
+  if (++ctx.depth > MAX_DEPTH) {
+    err(ctx, `Maximum nesting depth (${MAX_DEPTH}) exceeded`)
+  }
   advance(ctx)
   const arr: Json5Array = []
 
   skipWhitespaceAndComments(ctx)
   if (current(ctx) === ']') {
     advance(ctx)
+    ctx.depth--
     return arr
   }
 
@@ -405,6 +427,7 @@ function parseArray(ctx: ParseContext): Json5Array {
 
     if (current(ctx) === ']') {
       advance(ctx)
+      ctx.depth--
       return arr
     }
 
@@ -418,6 +441,7 @@ function parseArray(ctx: ParseContext): Json5Array {
     }
     if (current(ctx) === ']') {
       advance(ctx)
+      ctx.depth--
       return arr
     }
 
@@ -456,7 +480,8 @@ export function parse<T extends Json5Value = Json5Value>(
     src: String(source),
     pos: 0,
     line: 1,
-    col: 1
+    col: 1,
+    depth: 0
   }
 
   const result = parseValue(ctx)
