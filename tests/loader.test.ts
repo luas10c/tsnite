@@ -156,10 +156,10 @@ describe('loader', function () {
     const specifier = `./foo${ext}`
     const aliasSpecifier = `#/foo${ext}`
 
-    const nextAsync = jest.fn(async (spec: string): Promise<ResolveHookResult> => ({
+    const nextAsync = jest.fn<(spec: string, ctx: ResolveHookContext) => Promise<ResolveHookResult>>(async (spec) => ({
       url: `next:${spec}`
     }))
-    const nextSync = jest.fn((spec: string): ResolveHookResult => ({
+    const nextSync = jest.fn<(spec: string, ctx: ResolveHookContext) => ResolveHookResult>((spec) => ({
       url: `next:${spec}`
     }))
 

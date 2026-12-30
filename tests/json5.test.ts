@@ -1,10 +1,11 @@
 import { describe, expect, test } from '@jest/globals'
 
 import { parse } from '#/json5'
+import type { Json5Object } from '#/json5'
 
 describe('json5', function () {
   test('prevents prototype pollution via __proto__ key', function () {
-    const parsed = parse<Record<string, unknown>>('{"__proto__": {"polluted": true}, "safe": 1}')
+    const parsed = parse<Json5Object>('{"__proto__": {"polluted": true}, "safe": 1}')
 
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
     expect(Object.prototype.hasOwnProperty.call(parsed, '__proto__')).toBe(true)
