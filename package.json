@@ -22,7 +22,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "postbuild": "tsc-alias -f -p tsconfig.build.json",
-    "lint": "eslint . --cache",
+    "lint": "eslint --cache --concurrency=auto",
     "test": "node --experimental-vm-modules --no-warnings node_modules/.bin/jest --passWithNoTests --verbose",
     "test:ci": "node --experimental-vm-modules --no-warnings node_modules/.bin/jest --passWithNoTests --ci",
     "test:watch": "node --experimental-vm-modules --no-warnings node_modules/.bin/jest --passWithNoTests --watch",
