@@ -1,12 +1,13 @@
 import { transform, transformSync } from '@oxsun/transform'
 import type { TransformDiagnostic, TransformOptions } from '@oxsun/transform'
 import { fileURLToPath } from 'node:url'
-import { readFile, stat, writeFile } from 'node:fs/promises'
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, resolve as resolvePath } from 'node:path'
+import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, extname, resolve as resolvePath } from 'node:path'
 import { createHash } from 'node:crypto'
 
 import { parse } from './json5'
+import { version, transformVersion } from './metadata'
 import {
   ensureTranspileCacheDir,
   ensureTranspileCacheDirSync,
@@ -153,20 +154,34 @@ function getConfigHash(
       baseUrl: baseUrl || process.cwd(),
       paths: paths ?? {},
       check,
-      sourcemap
+      sourcemap,
+      tsniteVersion: version,
+      transformVersion
     })
   )
   tsconfigCache.configHash = computed
   return computed
 }
 
+function isValidCacheEntryShape(value: unknown): value is TranspileCacheEntry {
+  if (typeof value !== 'object' || value === null) return false
+  const entry = value as Record<string, unknown>
+  return (
+    typeof entry.code === 'string' &&
+    typeof entry.mtimeMs === 'number' &&
+    typeof entry.size === 'number' &&
+    typeof entry.configHash === 'string'
+  )
+}
+
 function isCacheEntryValid(
-  entry: TranspileCacheEntry,
+  entry: unknown,
   mtimeMs: number,
   size: number,
   configHash: string
-): boolean {
+): entry is TranspileCacheEntry {
   return (
+    isValidCacheEntryShape(entry) &&
     entry.mtimeMs === mtimeMs &&
     entry.size === size &&
     entry.configHash === configHash
@@ -211,6 +226,7 @@ function setMemoryCachedTranspile(
 
 async function readCachedTranspile(
   filename: string,
+  cacheFile: string,
   mtimeMs: number,
   size: number,
   configHash: string
@@ -226,8 +242,8 @@ async function readCachedTranspile(
   if (memoryCached !== null) return memoryCached
 
   try {
-    const raw = await readFile(getTranspileCacheFile(filename), 'utf8')
-    const diskCached = JSON.parse(raw) as TranspileCacheEntry
+    const raw = await readFile(cacheFile, 'utf8')
+    const diskCached: unknown = JSON.parse(raw)
 
     if (!isCacheEntryValid(diskCached, mtimeMs, size, configHash)) {
       return null
@@ -242,6 +258,7 @@ async function readCachedTranspile(
 
 function readCachedTranspileSync(
   filename: string,
+  cacheFile: string,
   mtimeMs: number,
   size: number,
   configHash: string
@@ -257,8 +274,8 @@ function readCachedTranspileSync(
   if (memoryCached !== null) return memoryCached
 
   try {
-    const raw = readFileSync(getTranspileCacheFile(filename), 'utf8')
-    const diskCached = JSON.parse(raw) as TranspileCacheEntry
+    const raw = readFileSync(cacheFile, 'utf8')
+    const diskCached: unknown = JSON.parse(raw)
 
     if (!isCacheEntryValid(diskCached, mtimeMs, size, configHash)) {
       return null
@@ -273,15 +290,18 @@ function readCachedTranspileSync(
 
 async function writeCachedTranspile(
   filename: string,
+  cacheFile: string,
   entry: TranspileCacheEntry
 ): Promise<void> {
   if (isCacheDisabled()) return
 
   setMemoryCachedTranspile(filename, entry)
 
+  const tempFile = `${cacheFile}.${process.pid}.tmp`
   try {
     await ensureTranspileCacheDir()
-    await writeFile(getTranspileCacheFile(filename), JSON.stringify(entry))
+    await writeFile(tempFile, JSON.stringify(entry))
+    await rename(tempFile, cacheFile)
   } catch {
     return
   }
@@ -289,35 +309,103 @@ async function writeCachedTranspile(
 
 function writeCachedTranspileSync(
   filename: string,
+  cacheFile: string,
   entry: TranspileCacheEntry
 ): void {
   if (isCacheDisabled()) return
 
   setMemoryCachedTranspile(filename, entry)
 
+  const tempFile = `${cacheFile}.${process.pid}.tmp`
   try {
     ensureTranspileCacheDirSync()
-    writeFileSync(getTranspileCacheFile(filename), JSON.stringify(entry))
+    writeFileSync(tempFile, JSON.stringify(entry))
+    renameSync(tempFile, cacheFile)
   } catch {
     return
   }
 }
 
-function parseTSConfigData(data: string, configPath: string): TSConfigPaths {
-  const { compilerOptions } = parse<{
-    compilerOptions?: {
-      paths?: Record<string, string[]>
-      baseUrl?: string
-    }
-  }>(data)
+type RawTSConfig = {
+  extends?: string
+  compilerOptions?: {
+    paths?: Record<string, string[]>
+    baseUrl?: string
+  }
+}
 
-  const paths = compilerOptions?.paths ?? null
-  const baseUrl = compilerOptions?.baseUrl
+function resolveExtendsTarget(configDir: string, extendsValue: string): string {
+  const candidate = resolvePath(configDir, extendsValue)
+  if (extname(candidate) === '.json') return candidate
+  return `${candidate}.json`
+}
+
+function parseTSConfigData(data: string, configPath: string): {
+  parsed: TSConfigPaths
+  extendsPath: string | null
+} {
+  const raw = parse<RawTSConfig>(data)
+  const paths = raw.compilerOptions?.paths ?? null
+  const baseUrl = raw.compilerOptions?.baseUrl
   const configDir = dirname(configPath)
 
   return {
-    paths: paths || null,
-    baseUrl: baseUrl ? resolvePath(configDir, baseUrl) : configDir
+    parsed: {
+      paths: paths || null,
+      baseUrl: baseUrl ? resolvePath(configDir, baseUrl) : configDir
+    },
+    extendsPath:
+      typeof raw.extends === 'string' && raw.extends.length > 0
+        ? resolveExtendsTarget(configDir, raw.extends)
+        : null
+  }
+}
+
+async function loadTSConfigFile(
+  configPath: string,
+  seen: Set<string>
+): Promise<TSConfigPaths> {
+  if (seen.has(configPath)) {
+    return { paths: null, baseUrl: dirname(configPath) }
+  }
+  seen.add(configPath)
+
+  const data = await readFile(configPath, 'utf-8')
+  const { parsed, extendsPath } = parseTSConfigData(data, configPath)
+  if (!extendsPath) return parsed
+
+  try {
+    const parent = await loadTSConfigFile(extendsPath, seen)
+    return {
+      paths: parsed.paths ?? parent.paths,
+      baseUrl: parsed.paths ? parsed.baseUrl : parent.baseUrl
+    }
+  } catch {
+    return parsed
+  }
+}
+
+function loadTSConfigFileSync(
+  configPath: string,
+  seen: Set<string>
+): TSConfigPaths {
+  if (seen.has(configPath)) {
+    return { paths: null, baseUrl: dirname(configPath) }
+  }
+  seen.add(configPath)
+
+  const data = readFileSync(configPath, 'utf-8')
+  const { parsed, extendsPath } = parseTSConfigData(data, configPath)
+  if (!extendsPath) return parsed
+
+  try {
+    const parent = loadTSConfigFileSync(extendsPath, seen)
+    return {
+      paths: parsed.paths ?? parent.paths,
+      baseUrl: parsed.paths ? parsed.baseUrl : parent.baseUrl
+    }
+  } catch {
+    return parsed
   }
 }
 
@@ -328,8 +416,7 @@ async function loadTSConfig(): Promise<TSConfigPaths> {
 
   const configPath = getTSConfigFilePath()
   try {
-    const data = await readFile(configPath, 'utf-8')
-    const parsed = parseTSConfigData(data, configPath)
+    const parsed = await loadTSConfigFile(configPath, new Set())
     tsconfigCache.paths = parsed.paths
     tsconfigCache.baseUrl = parsed.baseUrl
   } catch {
@@ -349,8 +436,7 @@ function loadTSConfigSync(): TSConfigPaths {
 
   const configPath = getTSConfigFilePath()
   try {
-    const data = readFileSync(configPath, 'utf-8')
-    const parsed = parseTSConfigData(data, configPath)
+    const parsed = loadTSConfigFileSync(configPath, new Set())
     tsconfigCache.paths = parsed.paths
     tsconfigCache.baseUrl = parsed.baseUrl
   } catch {
@@ -366,7 +452,9 @@ function loadTSConfigSync(): TSConfigPaths {
 function getTransformOptions(
   url: string,
   check: boolean,
-  sourcemap: boolean
+  sourcemap: boolean,
+  baseUrl: string | null,
+  paths: Record<string, string[]> | null
 ): TransformOptions {
   return {
     jsc: {
@@ -378,6 +466,8 @@ function getTransformOptions(
       target: 'es2022',
       keepClassNames: true,
       check,
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(paths ? { paths } : {}),
       transform: {
         treatConstEnumAsEnum: true,
         decoratorMetadata: true,
@@ -391,15 +481,9 @@ function getTransformOptions(
       type: 'esm',
       strict: true
     },
-    sourcemap
+    sourcemap,
+    inlineSourceMap: sourcemap
   }
-}
-
-function appendInlineSourceMap(code: string, map: string | null): string {
-  if (!map) return code
-
-  const base64 = Buffer.from(map, 'utf8').toString('base64')
-  return `${code}\n//# sourceMappingURL=data:application/json;base64,${base64}\n`
 }
 
 export async function resolve(
@@ -441,9 +525,11 @@ export async function load(
   const sourcemap = isSourcemapEnabled()
   const isWatch = isWatchEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
+  const cacheFile = getTranspileCacheFile(filename)
   const cachedStartNs = process.hrtime.bigint()
   const cached = await readCachedTranspile(
     filename,
+    cacheFile,
     fileStats.mtimeMs,
     fileStats.size,
     configHash
@@ -468,18 +554,18 @@ export async function load(
     result = await transform(
       filename,
       source,
-      getTransformOptions(url, check, sourcemap)
+      getTransformOptions(url, check, sourcemap, baseUrl, paths)
     )
   } catch (error) {
     handleTransformError(error, checkFormat)
   }
   const durationNs = process.hrtime.bigint() - startNs
-  const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
+  const code = result.code
 
   recordTranspileTime(durationNs, isWatch)
   if (check) reportDiagnostics(result.diagnostics, isWatch, checkFormat)
 
-  await writeCachedTranspile(filename, {
+  await writeCachedTranspile(filename, cacheFile, {
     code,
     diagnostics: check ? result.diagnostics : undefined,
     mtimeMs: fileStats.mtimeMs,
@@ -511,9 +597,11 @@ export function loadSync(
   const sourcemap = isSourcemapEnabled()
   const isWatch = isWatchEnabled()
   const configHash = getConfigHash(baseUrl, paths, check, sourcemap)
+  const cacheFile = getTranspileCacheFile(filename)
   const cachedStartNs = process.hrtime.bigint()
   const cached = readCachedTranspileSync(
     filename,
+    cacheFile,
     fileStats.mtimeMs,
     fileStats.size,
     configHash
@@ -538,18 +626,18 @@ export function loadSync(
     result = transformSync(
       filename,
       source,
-      getTransformOptions(url, check, sourcemap)
+      getTransformOptions(url, check, sourcemap, baseUrl, paths)
     )
   } catch (error) {
     handleTransformError(error, checkFormat)
   }
   const durationNs = process.hrtime.bigint() - startNs
-  const code = sourcemap ? appendInlineSourceMap(result.code, result.map) : result.code
+  const code = result.code
 
   recordTranspileTime(durationNs, isWatch)
   if (check) reportDiagnostics(result.diagnostics, isWatch, checkFormat)
 
-  writeCachedTranspileSync(filename, {
+  writeCachedTranspileSync(filename, cacheFile, {
     code,
     diagnostics: check ? result.diagnostics : undefined,
     mtimeMs: fileStats.mtimeMs,
