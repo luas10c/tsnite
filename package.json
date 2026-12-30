@@ -20,6 +20,7 @@
   },
   "type": "module",
   "scripts": {
+    "prebuild": "rimraf dist tsconfig.build.tsbuildinfo",
     "build": "tsc -p tsconfig.build.json",
     "postbuild": "tsc-alias -f -p tsconfig.build.json",
     "lint": "eslint --cache --concurrency=auto",
@@ -55,7 +56,7 @@
     "typescript-eslint": "^8.79.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.11.0"
   },
   "author": {
     "name": "Luciano Alves",
