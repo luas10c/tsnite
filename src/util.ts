@@ -10,36 +10,30 @@ export function debounce<TArgs extends unknown[]>(
   }
 }
 
+export function supportsColor(): boolean {
+  if (process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== '') {
+    return false
+  }
+  if (process.env.FORCE_COLOR !== undefined && process.env.FORCE_COLOR !== '0') {
+    return true
+  }
+  return Boolean(process.stdout.isTTY || process.stderr.isTTY)
+}
+
 function color(code: number, value: string): string {
-  return `\u001B[${code}m${value}\u001B[0m`
+  return supportsColor() ? `\u001B[${code}m${value}\u001B[0m` : value
 }
 
 function style(codes: number[], value: string): string {
-  return `\u001B[${codes.join(';')}m${value}\u001B[0m`
+  return supportsColor() ? `\u001B[${codes.join(';')}m${value}\u001B[0m` : value
 }
 
 export function yellow(value: string): string {
   return color(33, value)
 }
 
-export function purple(value: string): string {
-  return color(95, value)
-}
-
 export function red(value: string): string {
   return color(31, value)
-}
-
-export function blue(value: string): string {
-  return color(34, value)
-}
-
-export function white(value: string): string {
-  return color(97, value)
-}
-
-export function pink(value: string): string {
-  return color(95, value)
 }
 
 export function cyan(value: string): string {
@@ -56,8 +50,4 @@ export function gray(value: string): string {
 
 export function bold(value: string): string {
   return style([1], value)
-}
-
-export function accent(value: string): string {
-  return style([1, 36], value)
 }
