@@ -19,8 +19,8 @@ const { register, registerHooks } = moduleApi as unknown as {
 
 const params = new URL(import.meta.url).searchParams
 const checkFormatParam = params.get('checkFormat')
-const checkFormat: CheckFormat | undefined =
-  checkFormatParam === 'compact' || checkFormatParam === 'full' ? checkFormatParam : undefined
+const checkFormat: CheckFormat | undefined
+  = checkFormatParam === 'compact' || checkFormatParam === 'full' ? checkFormatParam : undefined
 
 const options = {
   check: params.get('check') === '1',

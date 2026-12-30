@@ -167,10 +167,10 @@ function isValidCacheEntryShape(value: unknown): value is TranspileCacheEntry {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Record<string, unknown>
   return (
-    typeof entry.code === 'string' &&
-    typeof entry.mtimeMs === 'number' &&
-    typeof entry.size === 'number' &&
-    typeof entry.configHash === 'string'
+    typeof entry.code === 'string'
+    && typeof entry.mtimeMs === 'number'
+    && typeof entry.size === 'number'
+    && typeof entry.configHash === 'string'
   )
 }
 
@@ -181,10 +181,10 @@ function isCacheEntryValid(
   configHash: string
 ): entry is TranspileCacheEntry {
   return (
-    isValidCacheEntryShape(entry) &&
-    entry.mtimeMs === mtimeMs &&
-    entry.size === size &&
-    entry.configHash === configHash
+    isValidCacheEntryShape(entry)
+    && entry.mtimeMs === mtimeMs
+    && entry.size === size
+    && entry.configHash === configHash
   )
 }
 
@@ -197,8 +197,8 @@ function getMemoryCachedTranspile(
   const memoryCached = transpileCache.get(filename)
 
   if (
-    !memoryCached ||
-    !isCacheEntryValid(memoryCached, mtimeMs, size, configHash)
+    !memoryCached
+    || !isCacheEntryValid(memoryCached, mtimeMs, size, configHash)
   ) {
     return null
   }

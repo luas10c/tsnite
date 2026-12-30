@@ -48,9 +48,9 @@ function isTypeScriptSpecifier(specifier: string): boolean {
   const extension = extname(stripUrlQueryAndHash(specifier)).toLowerCase()
 
   return (
-    extension === '' ||
-    hasTypeScriptExtension(extension) ||
-    !NON_TS_EXTENSIONS.includes(extension)
+    extension === ''
+    || hasTypeScriptExtension(extension)
+    || !NON_TS_EXTENSIONS.includes(extension)
   )
 }
 
@@ -168,8 +168,8 @@ function getRelativeTryFiles(
   specifier: string
 ): string[] {
   const parentDir = getParentDir(parentURL)
-  const basePath =
-    specifier.startsWith('/') ? specifier : join(parentDir, specifier)
+  const basePath
+    = specifier.startsWith('/') ? specifier : join(parentDir, specifier)
 
   if (hasTypeScriptExtension(specifier)) {
     return [basePath]
@@ -178,8 +178,7 @@ function getRelativeTryFiles(
   return [
     ...RELATIVE_EXTENSIONS.map((extension) => basePath + extension),
     ...RELATIVE_EXTENSIONS.map((extension) =>
-      join(basePath, 'index' + extension)
-    ),
+      join(basePath, 'index' + extension)),
     basePath
   ]
 }

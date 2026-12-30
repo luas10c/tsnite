@@ -185,8 +185,7 @@ type WatchOptions = {
 
 function createWatchConfig(options: WatchOptions) {
   const includePaths = options.include.map((value) =>
-    join(options.sourceRoot, value)
-  )
+    join(options.sourceRoot, value))
 
   const excludePaths = options.exclude.map(normalizePath).filter(Boolean)
   const excludedExactPaths = new Set(excludePaths)
@@ -333,17 +332,19 @@ async function handler(
 
   watcher.on('all', async function (eventName, changedPath) {
     if (
-      eventName !== 'change' &&
-      eventName !== 'add' &&
-      eventName !== 'unlink'
+      eventName !== 'change'
+      && eventName !== 'add'
+      && eventName !== 'unlink'
     ) {
       return
     }
 
-    const absoluteChangedPath =
-      isAbsolute(changedPath) ? changedPath : (
-        resolve(process.cwd(), changedPath)
-      )
+    const absoluteChangedPath
+      = isAbsolute(changedPath)
+        ? changedPath
+        : (
+            resolve(process.cwd(), changedPath)
+          )
 
     await invalidateFileCaches(absoluteChangedPath)
 

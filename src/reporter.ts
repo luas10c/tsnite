@@ -7,8 +7,8 @@ export type CheckFormat = 'compact' | 'full'
 
 const TRANSPILE_FLUSH_DELAY_MS = 50
 const FLUSH_SUMMARY_SYMBOL = Symbol.for('tsnite.flushTranspileSummary')
-const FLUSH_SUMMARY_INJECTION =
-  'globalThis[Symbol.for("tsnite.flushTranspileSummary")]?.();'
+const FLUSH_SUMMARY_INJECTION
+  = 'globalThis[Symbol.for("tsnite.flushTranspileSummary")]?.();'
 
 let batchFileCount = 0
 let batchTotalNs = 0n
@@ -17,8 +17,10 @@ let exitFlushRegistered = false
 
 function getSeverityColor(severity: TransformDiagnostic['severity']): (value: string) => string {
   return (
-    severity === 'err' ? red
-      : severity === 'warn' ? yellow
+    severity === 'err'
+      ? red
+      : severity === 'warn'
+        ? yellow
         : gray
   )
 }
@@ -38,9 +40,11 @@ export function formatDiagnostic(
   const file = relative(process.cwd(), diagnostic.filename) || diagnostic.filename
   const location = `${cyan(file)}${gray(`:${diagnostic.line}:${diagnostic.column}`)}`
   const severityColor = getSeverityColor(diagnostic.severity)
-  const severity =
-    diagnostic.severity === 'err' ? severityColor('error')
-      : diagnostic.severity === 'warn' ? severityColor('warning')
+  const severity
+    = diagnostic.severity === 'err'
+      ? severityColor('error')
+      : diagnostic.severity === 'warn'
+        ? severityColor('warning')
         : severityColor('hint')
 
   const header = `${location} - ${severity}: ${diagnostic.message}`
@@ -160,8 +164,8 @@ export function recordTranspileTime(
 
   if (!exitFlushRegistered) {
     exitFlushRegistered = true
-    ;(globalThis as Record<symbol, unknown>)[FLUSH_SUMMARY_SYMBOL] =
-      flushTranspileSummary
+    ;(globalThis as Record<symbol, unknown>)[FLUSH_SUMMARY_SYMBOL]
+      = flushTranspileSummary
     process.once('exit', flushTranspileSummary)
   }
 

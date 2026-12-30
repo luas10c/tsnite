@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 
 export const resolveCache = new Map<string, string | null>()
 
-const statCache = new Map<string, { exists: boolean; mtime?: number }>()
+const statCache = new Map<string, { exists: boolean, mtime?: number }>()
 
 let tsconfigPath = 'tsconfig.json'
 let cacheDirEnsured = false

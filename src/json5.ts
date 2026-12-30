@@ -86,11 +86,11 @@ function skipWhitespaceAndComments(ctx: ParseContext): void {
       advance(ctx)
       advance(ctx)
       while (
-        ctx.pos < ctx.src.length &&
-        current(ctx) !== '\n' &&
-        current(ctx) !== '\r' &&
-        current(ctx) !== '\u2028' &&
-        current(ctx) !== '\u2029'
+        ctx.pos < ctx.src.length
+        && current(ctx) !== '\n'
+        && current(ctx) !== '\r'
+        && current(ctx) !== '\u2028'
+        && current(ctx) !== '\u2029'
       )
         advance(ctx)
       continue
@@ -291,8 +291,8 @@ function parseNumber(ctx: ParseContext): number {
   }
 
   if (
-    ctx.pos < ctx.src.length &&
-    (current(ctx) === 'e' || current(ctx) === 'E')
+    ctx.pos < ctx.src.length
+    && (current(ctx) === 'e' || current(ctx) === 'E')
   ) {
     numStr += advance(ctx)
     if (current(ctx) === '+' || current(ctx) === '-') numStr += advance(ctx)
@@ -332,12 +332,12 @@ function parseValue(ctx: ParseContext): Json5Value {
   }
 
   if (
-    ch === '+' ||
-    ch === '-' ||
-    ch === '.' ||
-    (ch >= '0' && ch <= '9') ||
-    startsWith(ctx, 'Infinity') ||
-    startsWith(ctx, 'NaN')
+    ch === '+'
+    || ch === '-'
+    || ch === '.'
+    || (ch >= '0' && ch <= '9')
+    || startsWith(ctx, 'Infinity')
+    || startsWith(ctx, 'NaN')
   )
     return parseNumber(ctx)
 
@@ -378,8 +378,8 @@ function parseObject(ctx: ParseContext): Json5Object {
     }
 
     const ch = current(ctx)
-    const key: string =
-      ch === '"' || ch === "'" ? parseString(ctx) : parseIdentifier(ctx)
+    const key: string
+      = ch === '"' || ch === "'" ? parseString(ctx) : parseIdentifier(ctx)
 
     skipWhitespaceAndComments(ctx)
     if (current(ctx) !== ':')
