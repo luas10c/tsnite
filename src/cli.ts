@@ -67,7 +67,7 @@ async function cleanup(signal: 'SIGINT' | 'SIGTERM') {
     })
   )
 
-  process.exit(0)
+  process.exit(signal === 'SIGINT' ? 130 : 143)
 }
 
 process.on('SIGINT', function () {
@@ -262,27 +262,30 @@ async function handler(
           console.log(gray(reason))
         }
 
-        for (const child of children.values()) {
-          try {
-            child.kill('SIGTERM')
-          } catch {
-            continue
-          }
+        const activeChildren = [...children.values()]
+        await Promise.all(
+          activeChildren.map(async (child) => {
+            try {
+              child.kill('SIGTERM')
+            } catch {
+              return
+            }
 
-          const exited = await waitForChildExit(child)
+            const exited = await waitForChildExit(child)
 
-          if (exited) continue
+            if (exited) return
 
-          console.log(
-            `${yellow('restart')} ${gray('process unresponsive, sending')} ${red('SIGKILL')}`
-          )
+            console.log(
+              `${yellow('restart')} ${gray('process unresponsive, sending')} ${red('SIGKILL')}`
+            )
 
-          try {
-            child.kill('SIGKILL')
-          } catch {
-            continue
-          }
-        }
+            try {
+              child.kill('SIGKILL')
+            } catch {
+              return
+            }
+          })
+        )
 
         spawn(runtimeEntry, nodeArgs, options, isWatch, true)
       } while (restartPending)
@@ -356,6 +359,8 @@ function parseCsv(value: string) {
 }
 
 program
+  .enablePositionalOptions()
+  .passThroughOptions()
   .option('--check', 'Enable type checking via @oxsun/transform', false)
   .addOption(
     new Option('--check-format <format>', 'Format for diagnostic output')
@@ -380,6 +385,7 @@ program
 
 program
   .command('watch')
+  .passThroughOptions()
   .option('--check', 'Enable type checking via @oxsun/transform', false)
   .addOption(
     new Option('--check-format <format>', 'Format for diagnostic output')

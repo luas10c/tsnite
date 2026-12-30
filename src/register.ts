@@ -1,5 +1,5 @@
-import { dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import * as moduleApi from 'node:module'
 
 import { resolveSync, loadSync, setLoaderOptions } from './loader.js'
@@ -41,9 +41,7 @@ if (typeof registerHooks === 'function') {
     load: loadSync
   })
 } else if (typeof register === 'function') {
-  const currentDir =
-    import.meta.dirname ?? dirname(fileURLToPath(import.meta.url))
-  const loaderUrl = pathToFileURL(join(currentDir, 'loader.js'))
+  const loaderUrl = pathToFileURL(join(import.meta.dirname, 'loader.js'))
   loaderUrl.search = params.toString()
 
   register(loaderUrl.href)
