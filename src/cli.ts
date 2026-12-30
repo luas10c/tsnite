@@ -111,12 +111,14 @@ function spawn(
   if (isRestart) registerUrl.searchParams.set('restart', '1')
   if (options.tsconfig) registerUrl.searchParams.set('tsconfig', options.tsconfig)
 
+  const normalizedNodeArgs = nodeArgs[0] === '--' ? nodeArgs.slice(1) : nodeArgs
+
   const execArgv = [
     ...(options.sourcemap === false ? [] : ['--enable-source-maps']),
     '--no-experimental-strip-types',
     '--import',
     registerUrl.href,
-    ...nodeArgs
+    ...normalizedNodeArgs
   ]
 
   const child = fork(entryPath, {
